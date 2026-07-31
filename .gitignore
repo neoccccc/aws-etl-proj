@@ -1,5 +1,7 @@
 *.js
 !jest.config.js
+!scripts/**/*.js
+!test/fixtures/**/*.js
 *.d.ts
 node_modules
 
