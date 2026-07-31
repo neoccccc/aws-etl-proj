@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en" data-theme="luxury">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Every AWS ETL Step Invokes the Next</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.5.19/daisyui.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.5.19/themes.css">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.2.4/dist/index.global.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :where(.grid, .flex) > * { min-width: 0; }
+    :where(p, h1, h2, h3, li, td, th, code) { overflow-wrap: anywhere; }
+    :where(img, svg, canvas, iframe) { max-width: 100%; height: auto; }
+    body { min-height: 100vh; }
+    .chain-shell { max-width: 82rem; margin: 0 auto; }
+    .chain-kicker {
+      font-size: .75rem;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      opacity: .7;
+    }
+    .chain-diagram {
+      min-height: 24rem;
+      overflow-x: auto;
+    }
+    .chain-diagram svg {
+      min-width: 62rem;
+      margin-inline: auto;
+    }
+    .chain-step {
+      display: inline-grid;
+      width: 2rem;
+      height: 2rem;
+      flex: 0 0 auto;
+      place-items: center;
+      border-radius: 9999px;
+      font-weight: 800;
+    }
+    .chain-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: .86rem;
+    }
+  </style>
+</head>
+<body class="bg-base-200 text-base-content">
+  <header class="sticky top-0 z-20 border-b border-base-content/10 bg-base-100/95 backdrop-blur">
+    <div class="navbar chain-shell px-4">
+      <div class="navbar-start">
+        <span class="font-bold">AWS ETL trigger chain</span>
+      </div>
+      <div class="navbar-end">
+        <a class="btn btn-primary btn-sm" href="#ledger">Connection ledger</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="chain-shell px-4 py-10 sm:px-6">
+    <section class="hero rounded-box border border-base-content/10 bg-base-100 shadow-xl">
+      <div class="hero-content max-w-5xl flex-col items-start py-12">
+        <div class="flex flex-wrap gap-2">
+          <span class="badge badge-primary badge-soft">Direct calls</span>
+          <span class="badge badge-secondary badge-soft">AWS event wiring</span>
+          <span class="badge badge-info badge-soft">Manual query</span>
+        </div>
+        <p class="chain-kicker mt-4">The answer in one sentence</p>
+        <h1 class="text-4xl font-black leading-tight sm:text-6xl">
+          The bucket does not guess what to create.
+          The uploader sends S3 an exact bucket name, key, and body.
+        </h1>
+        <p class="max-w-4xl text-lg opacity-80 sm:text-xl">
+          After S3 stores that object, a notification rule installed during <code>cdk deploy</code> tells S3 to invoke the Lambda.
+          Inside Lambda, ordinary Python calls explicitly perform every remaining processing step.
+        </p>
+      </div>
+    </section>
+
+    <section class="mt-16">
+      <p class="chain-kicker">Before runtime</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">CDK installs the wiring first</h2>
+      <p class="mt-3 max-w-4xl text-lg opacity-75">
+        The upload can trigger Lambda only because the deployment already created both resources and connected them.
+      </p>
+      <div class="chain-diagram mt-6 rounded-box border border-base-content/10 bg-base-100 p-5 shadow-lg sm:p-8">
+        <pre class="mermaid">
+flowchart TD
+  D["Developer runs<br/>npx cdk deploy"] --> CF["CloudFormation deploys<br/>AwsProjStack"]
+  CF --> R[("Creates raw S3 bucket")]
+  CF --> L["Creates Lambda<br/>with container image"]
+  CF --> E["Sets PROCESSED_BUCKET_NAME<br/>environment variable"]
+  CF --> RR["Adds Lambda IAM permission<br/>to read raw S3"]
+  CF --> WW["Adds Lambda IAM permission<br/>to write processed S3"]
+  CF --> N["Installs raw bucket notification:<br/>ObjectCreated + .json suffix → Lambda ARN"]
+  CF --> I["Allows s3.amazonaws.com<br/>to invoke Lambda"]
+  N --> R
+  N --> L
+        </pre>
+      </div>
+      <div class="mt-6 grid gap-4 md:grid-cols-2">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title chain-code">rawBucket.addEventNotification(...)</h3>
+            <p>
+              This is the event connection.
+              It tells S3 which Lambda ARN to invoke after a matching object creation succeeds.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>lib/aws-proj-stack.ts:60-65</code></p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title chain-code">grantRead() and grantWrite()</h3>
+            <p>
+              These are permission connections.
+              They put S3 permissions on the Lambda execution role so its Python code can call S3 APIs.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>lib/aws-proj-stack.ts:56-58</code></p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="mt-16">
+      <p class="chain-kicker">Runtime</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">The complete request and invocation sequence</h2>
+      <p class="mt-3 max-w-4xl text-lg opacity-75">
+        The arrows label the mechanism used to move control or data to the next participant.
+      </p>
+      <div class="chain-diagram mt-6 rounded-box border border-base-content/10 bg-base-100 p-4 shadow-lg sm:p-8">
+        <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor User
+  participant Node as generate-data.js
+  participant Disk as Local sample JSON
+  participant SDK as AWS SDK S3Client
+  participant Raw as Raw S3 bucket
+  participant Lambda as Lambda service
+  participant Handler as handler.py
+  participant Processed as Processed S3 bucket
+  participant Glue as Glue Data Catalog
+  participant Athena as Athena
+  participant Results as Results S3 bucket
+
+  User->>Node: node generate-data.js raw-bucket-name
+  Node->>Disk: readFileSync(sample-data/orders.json)
+  Disk-->>Node: base order array
+  Node->>Node: add 50 random orders and 2 duplicates
+  Node->>SDK: send(PutObjectCommand)
+  Note over Node,SDK: Bucket = CLI argument<br/>Key = orders_Date.now().json<br/>Body = JSON string
+  SDK->>Raw: Signed HTTPS PutObject request
+  Raw->>Raw: Store object under the supplied key
+  Raw-->>Node: PutObject success response
+  Raw--)Lambda: Asynchronous ObjectCreated event
+  Note over Raw,Lambda: Notification was installed by CDK<br/>and matches only keys ending in .json
+  Lambda->>Handler: handler(event, context)
+  Note over Lambda,Handler: Docker CMD maps handler.handler<br/>to handler.py function handler
+  Handler->>Handler: Read bucket and key from event.Records[0]
+  Handler->>Raw: boto3 get_object(bucket, key)
+  Raw-->>Handler: JSON bytes
+  Handler->>Handler: DataFrame, process_data(df), Parquet buffer
+  Handler->>Processed: boto3 put_object(bucket, key, body)
+  Note over Handler,Processed: Bucket comes from environment variable<br/>Key is computed year/month/source.parquet
+  Processed-->>Handler: PutObject success
+  Handler-->>Lambda: Return success object
+  Note over Processed,Athena: Nothing automatically invokes Athena
+  User->>Athena: Run SQL manually
+  Athena->>Glue: Get table schema and S3 location
+  Glue-->>Athena: etl_database.orders metadata
+  Athena->>Processed: Read matching Parquet files
+  Processed-->>Athena: Parquet data
+  Athena->>Results: Write query result
+  Athena-->>User: Display rows
+        </pre>
+      </div>
+    </section>
+
+    <section class="mt-16">
+      <p class="chain-kicker">Step 1 in detail</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">How <code>generate-data.js</code> creates the S3 object</h2>
+      <div class="mt-6 grid gap-5 lg:grid-cols-3">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="chain-step bg-primary text-primary-content">1</span>
+            <h3 class="card-title">You provide the bucket</h3>
+            <p>
+              The command-line argument becomes <code>bucketName</code>.
+              The script does not discover or create the bucket.
+            </p>
+            <div class="mockup-code mt-2">
+              <pre data-prefix="$"><code>node scripts/generate-data.js etl-raw-data-936573659782</code></pre>
+            </div>
+            <p class="text-sm opacity-65">Source: <code>generate-data.js:9-15</code></p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="chain-step bg-primary text-primary-content">2</span>
+            <h3 class="card-title">The script invents the key</h3>
+            <p>
+              <code>Date.now()</code> supplies a millisecond timestamp.
+              The resulting key looks like <code>orders_1785427937392.json</code>.
+            </p>
+            <p>
+              An S3 key is the object's full name.
+              S3 folders are only key prefixes, not real directories.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>generate-data.js:73-74</code></p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="chain-step bg-primary text-primary-content">3</span>
+            <h3 class="card-title">The script supplies the bytes</h3>
+            <p>
+              The base sample, 50 random rows, and 2 duplicated rows become one JavaScript array.
+              <code>JSON.stringify</code> converts it to the request body.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>generate-data.js:58-73</code></p>
+          </div>
+        </article>
+      </div>
+
+      <div class="mt-5 rounded-box border border-primary/30 bg-base-100 p-6 shadow">
+        <p class="chain-kicker">The exact S3 instruction</p>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <p class="text-sm font-semibold opacity-60">Bucket</p>
+            <p class="chain-code mt-1">etl-raw-data-936573659782</p>
+          </div>
+          <div>
+            <p class="text-sm font-semibold opacity-60">Key</p>
+            <p class="chain-code mt-1">orders_1785427937392.json</p>
+          </div>
+          <div>
+            <p class="text-sm font-semibold opacity-60">Body</p>
+            <p class="chain-code mt-1">JSON text containing 82 orders</p>
+          </div>
+          <div>
+            <p class="text-sm font-semibold opacity-60">Content type</p>
+            <p class="chain-code mt-1">application/json</p>
+          </div>
+        </div>
+      </div>
+
+      <div role="alert" class="alert alert-info alert-soft mt-5">
+        <span>
+          <strong>Important correction:</strong>
+          the raw bucket does not decide when or where to create an object.
+          The SDK sends a signed <code>PutObject</code> request naming the existing bucket and exact key.
+          S3 validates the credentials and permission, then stores the supplied body.
+        </span>
+      </div>
+    </section>
+
+    <section class="mt-16">
+      <p class="chain-kicker">Step 2 in detail</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">How storing the object invokes Lambda</h2>
+      <div class="mt-6 grid gap-5 lg:grid-cols-4">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="chain-step bg-secondary text-secondary-content">1</span>
+            <h3 class="card-title">PutObject succeeds</h3>
+            <p>S3 has durably stored the object using the supplied bucket and key.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="chain-step bg-secondary text-secondary-content">2</span>
+            <h3 class="card-title">S3 checks notifications</h3>
+            <p>The bucket has an <code>ObjectCreated</code> rule whose suffix filter is <code>.json</code>.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="chain-step bg-secondary text-secondary-content">3</span>
+            <h3 class="card-title">S3 builds an event</h3>
+            <p>The event includes the source bucket name, object key, size, event name, and other metadata.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="chain-step bg-secondary text-secondary-content">4</span>
+            <h3 class="card-title">S3 invokes Lambda</h3>
+            <p>The notification points at the deployed Lambda ARN. S3 sends the event asynchronously.</p>
+          </div>
+        </article>
+      </div>
+      <div role="alert" class="alert alert-warning alert-soft mt-5">
+        <span>
+          S3 event notifications are asynchronous.
+          Production handlers should tolerate duplicate events and should not depend on strict ordering.
+        </span>
+      </div>
+    </section>
+
+    <section class="mt-16">
+      <p class="chain-kicker">Step 3 in detail</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">How Lambda finds and calls the Python function</h2>
+      <div class="mt-6 grid gap-5 md:grid-cols-3">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title chain-code">CMD ["handler.handler"]</h3>
+            <p>
+              The first <code>handler</code> is the module file <code>handler.py</code>.
+              The second is the function <code>handler</code>.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>lambda/transform/Dockerfile:11</code></p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title chain-code">handler(event, context)</h3>
+            <p>
+              The Lambda runtime creates both arguments.
+              The S3 payload becomes <code>event</code>.
+              Lambda execution metadata becomes <code>context</code>.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>lambda/transform/handler.py:104</code></p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title chain-code">event['Records'][0]</h3>
+            <p>
+              The handler reads the bucket and key that S3 placed in the event.
+              Those values tell <code>get_object</code> exactly which JSON file to download.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>lambda/transform/handler.py:113-120</code></p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="mt-16">
+      <p class="chain-kicker">Inside the Python invocation</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">These transitions are ordinary explicit calls</h2>
+      <div class="mt-6 overflow-x-auto rounded-box border border-base-content/10 bg-base-100">
+        <table class="table table-zebra">
+          <thead>
+            <tr>
+              <th>Caller</th>
+              <th>Call</th>
+              <th>How the target is selected</th>
+              <th>Permission source</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Handler</td>
+              <td><code>s3_client.get_object(...)</code></td>
+              <td>Bucket and key come from the S3 event.</td>
+              <td><code>rawBucket.grantRead(transformLambda)</code></td>
+            </tr>
+            <tr>
+              <td>Handler</td>
+              <td><code>process_data(df)</code></td>
+              <td>Direct Python function call in the same file.</td>
+              <td>No AWS permission needed.</td>
+            </tr>
+            <tr>
+              <td>Handler</td>
+              <td><code>pa.Table.from_pandas(...)</code></td>
+              <td>Direct library call in Lambda memory.</td>
+              <td>No AWS permission needed.</td>
+            </tr>
+            <tr>
+              <td>Handler</td>
+              <td><code>s3_client.put_object(...)</code></td>
+              <td>Bucket comes from <code>PROCESSED_BUCKET_NAME</code>. Key is computed in Python.</td>
+              <td><code>processedBucket.grantWrite(transformLambda)</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="mt-5 grid gap-4 md:grid-cols-2">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title">Where the processed bucket name comes from</h3>
+            <p>
+              CDK places the generated bucket name into the Lambda environment under <code>PROCESSED_BUCKET_NAME</code>.
+              Python reads it with <code>os.environ.get(...)</code>.
+            </p>
+            <p class="text-sm opacity-65">
+              Sources: <code>aws-proj-stack.ts:50-53</code> and <code>handler.py:109</code>
+            </p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title">Where the processed object key comes from</h3>
+            <p>
+              Python uses the current UTC year and month plus the original filename.
+              It constructs <code>orders/year=YYYY/month=MM/source.parquet</code>.
+            </p>
+            <p class="text-sm opacity-65">Source: <code>handler.py:143-155</code></p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="ledger" class="mt-16">
+      <p class="chain-kicker">Connection ledger</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">Every transition at a glance</h2>
+      <div class="mt-6 overflow-x-auto rounded-box border border-base-content/10 bg-base-100">
+        <table class="table table-zebra table-sm">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>From</th>
+              <th>To</th>
+              <th>Connection mechanism</th>
+              <th>Automatic?</th>
+              <th>Code or configuration</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>User</td>
+              <td>Node script</td>
+              <td>Shell starts a Node process and passes a bucket argument.</td>
+              <td>No, manual</td>
+              <td><code>generate-data.js:9-15</code></td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>Node script</td>
+              <td>Raw S3</td>
+              <td>AWS SDK sends a signed HTTPS <code>PutObject</code> request.</td>
+              <td>Direct call</td>
+              <td><code>generate-data.js:73-85</code></td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>Raw S3</td>
+              <td>Lambda service</td>
+              <td>Configured <code>ObjectCreated</code> event notification with <code>.json</code> filter.</td>
+              <td>Yes, asynchronous</td>
+              <td><code>aws-proj-stack.ts:60-65</code></td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>Lambda runtime</td>
+              <td>Python handler</td>
+              <td>Container handler mapping resolves <code>handler.handler</code>.</td>
+              <td>Yes</td>
+              <td><code>Dockerfile:11</code></td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td>Python handler</td>
+              <td>Raw S3</td>
+              <td>boto3 sends <code>GetObject</code> using bucket and key from the event.</td>
+              <td>Direct call</td>
+              <td><code>handler.py:113-121</code></td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td>Python handler</td>
+              <td>Cleaning function</td>
+              <td>Normal Python call <code>process_data(df)</code>.</td>
+              <td>Direct call</td>
+              <td><code>handler.py:128-139</code></td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td>Python handler</td>
+              <td>Processed S3</td>
+              <td>boto3 sends <code>PutObject</code> with environment-selected bucket.</td>
+              <td>Direct call</td>
+              <td><code>handler.py:143-159</code></td>
+            </tr>
+            <tr>
+              <td>8</td>
+              <td>User</td>
+              <td>Athena</td>
+              <td>User runs SQL in the query editor or through an API.</td>
+              <td>No, manual</td>
+              <td><code>athena-queries/queries.sql</code></td>
+            </tr>
+            <tr>
+              <td>9</td>
+              <td>Athena</td>
+              <td>Glue and S3</td>
+              <td>Athena gets table metadata, scans Parquet, and writes results.</td>
+              <td>Part of query execution</td>
+              <td><code>aws-proj-stack.ts:67-124</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="my-16">
+      <div class="card bg-primary text-primary-content shadow-2xl">
+        <div class="card-body p-8 sm:p-12">
+          <p class="chain-kicker">The reusable pattern</p>
+          <h2 class="card-title text-3xl sm:text-4xl">Ask five questions for every arrow</h2>
+          <ol class="mt-4 list-decimal space-y-2 pl-6 text-lg">
+            <li>Who is the caller?</li>
+            <li>Is this a direct API call, configured event, or manual action?</li>
+            <li>Where does the destination name or ARN come from?</li>
+            <li>What payload crosses the boundary?</li>
+            <li>Which IAM permission allows it?</li>
+          </ol>
+          <p class="mt-4 opacity-85">
+            If you answer these for each arrow, AWS services stop feeling implicit.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.15.0/dist/mermaid.esm.min.mjs";
+
+    const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const paint = document.createElement("canvas").getContext("2d");
+
+    function toRgba(color) {
+      paint.clearRect(0, 0, 1, 1);
+      paint.fillStyle = "#000";
+      paint.fillStyle = color;
+      paint.fillRect(0, 0, 1, 1);
+      return paint.getImageData(0, 0, 1, 1).data;
+    }
+
+    function compositeRgba(foreground, background) {
+      const foregroundAlpha = foreground[3] / 255;
+      const backgroundAlpha = background[3] / 255;
+      const alpha = foregroundAlpha + backgroundAlpha * (1 - foregroundAlpha);
+      if (alpha === 0) return [0, 0, 0, 0];
+      return [
+        (foreground[0] * foregroundAlpha + background[0] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+        (foreground[1] * foregroundAlpha + background[1] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+        (foreground[2] * foregroundAlpha + background[2] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+        alpha * 255,
+      ];
+    }
+
+    function pageIsDark() {
+      const rootBackground = toRgba(getComputedStyle(document.documentElement).backgroundColor);
+      const bodyBackground = toRgba(getComputedStyle(document.body).backgroundColor);
+      const [r, g, b, a] = compositeRgba(bodyBackground, rootBackground);
+      if (a > 0) return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+      return darkQuery.matches;
+    }
+
+    const diagrams = [...document.querySelectorAll(".mermaid")].map((element) => ({
+      element,
+      source: element.textContent,
+    }));
+    let appliedTheme;
+
+    async function renderDiagrams() {
+      const theme = pageIsDark() ? "dark" : "default";
+      if (theme === appliedTheme) return;
+      mermaid.initialize({ startOnLoad: false, theme, securityLevel: "strict" });
+      for (const diagram of diagrams) {
+        diagram.element.removeAttribute("data-processed");
+        diagram.element.textContent = diagram.source;
+      }
+      await mermaid.run({ nodes: diagrams.map((diagram) => diagram.element) });
+      appliedTheme = theme;
+    }
+
+    if (document.readyState === "complete") await renderDiagrams();
+    else window.addEventListener("load", renderDiagrams, { once: true });
+    darkQuery.addEventListener("change", renderDiagrams);
+  </script>
+</body>
+</html>
