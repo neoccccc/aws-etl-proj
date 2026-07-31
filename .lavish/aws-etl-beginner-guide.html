@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en" data-theme="luxury">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A Beginner's Map of the AWS ETL Project</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.5.19/daisyui.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.5.19/themes.css">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.2.4/dist/index.global.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :where(.grid, .flex, .layout-grid, .layout-flex) > *,
+    :where([style*="display: grid"], [style*="display:grid"], [style*="display: flex"], [style*="display:flex"]) > * {
+      min-width: 0;
+    }
+    :where(p, h1, h2, h3, h4, h5, h6, li, dd, blockquote, figcaption, td, th, .badge, .label) {
+      overflow-wrap: anywhere;
+    }
+    :where(img, svg, video, canvas, iframe) {
+      max-width: 100%;
+      height: auto;
+    }
+    html { scroll-behavior: smooth; }
+    body { min-height: 100vh; }
+    .guide-shell { max-width: 78rem; margin: 0 auto; }
+    .guide-kicker {
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      font-size: .75rem;
+      font-weight: 700;
+      opacity: .7;
+    }
+    .guide-section { scroll-margin-top: 5rem; }
+    .guide-file {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: .86rem;
+    }
+    .guide-diagram {
+      overflow-x: auto;
+      min-height: 18rem;
+    }
+    .guide-diagram svg {
+      margin: 0 auto;
+      min-width: 48rem;
+    }
+    .guide-number {
+      display: inline-grid;
+      place-items: center;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 9999px;
+      font-weight: 800;
+      flex: 0 0 auto;
+    }
+    .guide-command {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .guide-checklist li {
+      padding-block: .3rem;
+    }
+  </style>
+</head>
+<body class="bg-base-200 text-base-content">
+  <header class="sticky top-0 z-30 border-b border-base-content/10 bg-base-100/95 backdrop-blur">
+    <div class="navbar guide-shell px-4">
+      <div class="navbar-start">
+        <a href="#top" class="btn btn-ghost text-base sm:text-lg">AWS ETL learner map</a>
+      </div>
+      <div class="navbar-end gap-2">
+        <a href="#reading-order" class="btn btn-ghost btn-sm hidden sm:inline-flex">Reading order</a>
+        <a href="#lab" class="btn btn-primary btn-sm">Start the lab</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="guide-shell px-4 py-8 sm:px-6 sm:py-12">
+    <section class="hero rounded-box border border-base-content/10 bg-base-100 shadow-xl">
+      <div class="hero-content max-w-5xl flex-col items-start py-12 sm:py-16">
+        <div class="flex flex-wrap gap-2">
+          <span class="badge badge-primary badge-soft">Beginner route</span>
+          <span class="badge badge-info badge-soft">One order at a time</span>
+          <span class="badge badge-warning badge-soft">ca-central-1</span>
+        </div>
+        <p class="guide-kicker mt-4">Your central mental model</p>
+        <h1 class="max-w-4xl text-4xl font-black leading-tight sm:text-6xl">
+          This project is a file-moving pipeline, not a traditional application.
+        </h1>
+        <p class="max-w-3xl text-lg opacity-80 sm:text-xl">
+          You upload a JSON file.
+          S3 emits an event.
+          Lambda cleans the rows and writes a Parquet file.
+          Glue describes that file.
+          Athena runs SQL over it.
+        </p>
+        <div role="alert" class="alert alert-info alert-soft mt-4 w-full">
+          <span>
+            This guide reflects the current local working tree, including the unpushed S3 region fix.
+            Nothing in this guide deploys or pushes code.
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <section id="runtime-flow" class="guide-section mt-16">
+      <p class="guide-kicker">First picture</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">Follow one order through the running system</h2>
+      <p class="mt-3 max-w-3xl text-lg opacity-75">
+        Read this from top to bottom.
+        The solid arrows move data.
+        The dotted arrow supplies metadata.
+      </p>
+      <div class="guide-diagram mt-6 rounded-box border border-base-content/10 bg-base-100 p-4 shadow-lg sm:p-8">
+        <pre class="mermaid">
+flowchart TD
+  U["You run<br/>generate-data.js"] --> J["JSON file<br/>82 deliberately messy orders"]
+  J --> R[("Raw S3 bucket<br/>etl-raw-data-account")]
+  R -->|"ObjectCreated event"| L["Lambda container<br/>handler.py"]
+  L --> C["pandas cleans rows<br/>and pyarrow creates Parquet"]
+  C --> P[("Processed S3 bucket<br/>etl-processed-data-account")]
+  G["Glue Data Catalog<br/>etl_database.orders"] -.->|"describes file shape and location"| P
+  A["Athena<br/>SQL query engine"] --> G
+  A -->|"scans Parquet"| P
+  A --> Q[("Athena results S3 bucket")]
+        </pre>
+      </div>
+      <div class="mt-6 grid gap-4 md:grid-cols-3">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title">S3 stores the data</h3>
+            <p>
+              The raw bucket stores JSON.
+              The processed bucket stores Parquet.
+              The results bucket stores Athena query output.
+            </p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title">Glue stores metadata</h3>
+            <p>
+              <code>etl_database</code> does not contain the order rows.
+              It describes table columns and the processed S3 location.
+            </p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <h3 class="card-title">Athena computes on demand</h3>
+            <p>
+              Athena is not a server you manage.
+              It reads Glue metadata, scans S3 files, and writes query results back to S3.
+            </p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="deployment-flow" class="guide-section mt-16">
+      <p class="guide-kicker">Second picture</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">CDK creates the system</h2>
+      <p class="mt-3 max-w-3xl text-lg opacity-75">
+        CDK is not part of the order-processing runtime.
+        It is TypeScript that produces a CloudFormation template used to create AWS resources.
+      </p>
+      <div class="guide-diagram mt-6 rounded-box border border-base-content/10 bg-base-100 p-4 shadow-lg sm:p-8">
+        <pre class="mermaid">
+flowchart TD
+  CLI["npx cdk synth or deploy"] --> CFG["cdk.json<br/>how to start the app"]
+  CFG --> APP["bin/aws-proj.ts<br/>account, region, stack name"]
+  APP --> STACK["lib/aws-proj-stack.ts<br/>desired AWS resources"]
+  STACK --> CF["CloudFormation<br/>AwsProjStack"]
+  DOCKER["lambda/transform/Dockerfile<br/>packages Python code"] --> IMAGE["ECR container image"]
+  CF --> S3["3 S3 buckets"]
+  CF --> IAM["IAM role and policies"]
+  CF --> LAMBDA["Lambda function"]
+  CF --> GLUE["Glue database and table"]
+  CF --> ATHENA["Athena workgroup"]
+  IMAGE --> LAMBDA
+        </pre>
+      </div>
+      <div role="alert" class="alert alert-warning alert-soft mt-6">
+        <span>
+          CloudFormation is the best console home base for a beginner.
+          Open the <code>AwsProjStack</code> stack, then use its Resources and Outputs tabs to see what CDK created.
+        </span>
+      </div>
+    </section>
+
+    <section id="concepts" class="guide-section mt-16">
+      <p class="guide-kicker">Minimum vocabulary</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">Learn these eight ideas, not all of AWS</h2>
+      <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-primary badge-soft">1</span>
+            <h3 class="card-title">Account</h3>
+            <p>The security and billing boundary that owns your resources.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-primary badge-soft">2</span>
+            <h3 class="card-title">Region</h3>
+            <p>The geographic AWS location. This deployment is in <code>ca-central-1</code>.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-primary badge-soft">3</span>
+            <h3 class="card-title">S3 object</h3>
+            <p>A file-like value identified by a bucket and key.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-primary badge-soft">4</span>
+            <h3 class="card-title">Event</h3>
+            <p>A message saying something happened, such as a JSON object being created.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-secondary badge-soft">5</span>
+            <h3 class="card-title">Lambda</h3>
+            <p>A function AWS starts when needed. You pay for execution, not an always-on server.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-secondary badge-soft">6</span>
+            <h3 class="card-title">IAM</h3>
+            <p>Permissions. Here, CDK lets Lambda read raw S3 and write processed S3.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-secondary badge-soft">7</span>
+            <h3 class="card-title">Data Catalog</h3>
+            <p>A directory of table names, schemas, and S3 locations.</p>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <span class="badge badge-secondary badge-soft">8</span>
+            <h3 class="card-title">Infrastructure as code</h3>
+            <p>A repeatable program that defines cloud resources instead of creating them by hand.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="reading-order" class="guide-section mt-16">
+      <p class="guide-kicker">Recommended reading order</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">Read behavior first, infrastructure second</h2>
+      <p class="mt-3 max-w-3xl text-lg opacity-75">
+        Do not start by reading every CDK line.
+        First understand what happens to one file, then learn how AWS resources make it happen.
+      </p>
+      <div class="mt-6 space-y-4">
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-primary text-primary-content">1</span>
+            <div>
+              <h3 class="card-title guide-file">README.md</h3>
+              <p>Read the architecture and quick start only. Your question is: what goes in, and what comes out?</p>
+            </div>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-primary text-primary-content">2</span>
+            <div>
+              <h3 class="card-title guide-file">sample-data/orders.json</h3>
+              <p>Find the intentionally bad rows: duplicates, null IDs, negative or invalid amounts, mixed statuses, and mixed dates.</p>
+            </div>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-primary text-primary-content">3</span>
+            <div>
+              <h3 class="card-title guide-file">scripts/generate-data.js:56</h3>
+              <p>Follow <code>run()</code>. It reads the sample, adds 50 random orders and 2 duplicates, then sends one PutObject request to raw S3.</p>
+            </div>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-primary text-primary-content">4</span>
+            <div>
+              <h3 class="card-title guide-file">lambda/transform/handler.py:104</h3>
+              <p>Start at <code>handler()</code>. It receives the S3 event, downloads JSON, calls <code>process_data()</code>, creates Parquet, and uploads it.</p>
+            </div>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-primary text-primary-content">5</span>
+            <div>
+              <h3 class="card-title guide-file">lambda/transform/handler.py:39</h3>
+              <p>Now read <code>process_data()</code>. Translate each pandas operation into a business rule in plain English.</p>
+            </div>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-secondary text-secondary-content">6</span>
+            <div>
+              <h3 class="card-title guide-file">lib/aws-proj-stack.ts</h3>
+              <p>Read the numbered comments. Map each construct to a box in the runtime diagram.</p>
+            </div>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-secondary text-secondary-content">7</span>
+            <div>
+              <h3 class="card-title guide-file">athena-queries/queries.sql</h3>
+              <p>These queries are the consumer of the pipeline. They reveal why the cleaned columns and types matter.</p>
+            </div>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body sm:flex-row sm:items-start">
+            <span class="guide-number bg-secondary text-secondary-content">8</span>
+            <div>
+              <h3 class="card-title guide-file">bin/aws-proj.ts, cdk.json, test/aws-proj.test.ts</h3>
+              <p>Finish with startup configuration and tests. These make more sense after you know what the stack is supposed to create.</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="console-map" class="guide-section mt-16">
+      <p class="guide-kicker">AWS Console scavenger hunt</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">Connect code names to real resources</h2>
+      <div class="mt-6 overflow-x-auto rounded-box border border-base-content/10 bg-base-100">
+        <table class="table table-zebra">
+          <thead>
+            <tr>
+              <th>Start here</th>
+              <th>What to find</th>
+              <th>What it teaches you</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>CloudFormation</td>
+              <td><code>AwsProjStack</code>, Resources, Outputs, Events</td>
+              <td>CDK becomes a CloudFormation deployment.</td>
+            </tr>
+            <tr>
+              <td>S3</td>
+              <td>Raw, processed, and Athena results buckets</td>
+              <td>Each bucket has one responsibility.</td>
+            </tr>
+            <tr>
+              <td>Lambda</td>
+              <td>The generated function whose logical name contains <code>TransformLambda</code></td>
+              <td>S3 invokes code without a server.</td>
+            </tr>
+            <tr>
+              <td>CloudWatch Logs</td>
+              <td>The Lambda log group and latest log stream</td>
+              <td>This is where you debug runtime behavior.</td>
+            </tr>
+            <tr>
+              <td>Glue</td>
+              <td><code>etl_database</code> and <code>orders</code></td>
+              <td>The catalog describes data stored elsewhere.</td>
+            </tr>
+            <tr>
+              <td>Athena</td>
+              <td><code>etl-workgroup</code>, <code>AwsDataCatalog</code>, <code>etl_database</code></td>
+              <td>SQL scans S3 through catalog metadata.</td>
+            </tr>
+            <tr>
+              <td>ECR</td>
+              <td>The CDK-managed Lambda image repository</td>
+              <td>The Dockerfile becomes a deployable Lambda image.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div role="alert" class="alert alert-warning mt-5">
+        <span>
+          Check the account and select <code>Canada (Central) ca-central-1</code> before concluding that a resource is missing.
+        </span>
+      </div>
+    </section>
+
+    <section id="lab" class="guide-section mt-16">
+      <p class="guide-kicker">A practical first session</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">A 90-minute guided lab</h2>
+      <ul class="steps steps-vertical mt-8 w-full lg:steps-horizontal">
+        <li class="step step-primary">Verify identity</li>
+        <li class="step step-primary">Read one file flow</li>
+        <li class="step step-primary">Inspect AWS</li>
+        <li class="step step-primary">Upload and observe</li>
+        <li class="step step-primary">Query</li>
+      </ul>
+
+      <div class="mt-8 grid gap-6 lg:grid-cols-2">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center gap-3">
+              <span class="guide-number bg-primary text-primary-content">1</span>
+              <h3 class="card-title">10 minutes: establish context</h3>
+            </div>
+            <div class="mockup-code mt-3">
+              <pre data-prefix="$"><code>aws sts get-caller-identity</code></pre>
+              <pre data-prefix="$"><code>aws configure get region</code></pre>
+            </div>
+            <p>Write down the account ID and confirm the region is <code>ca-central-1</code>.</p>
+          </div>
+        </article>
+
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center gap-3">
+              <span class="guide-number bg-primary text-primary-content">2</span>
+              <h3 class="card-title">20 minutes: trace locally</h3>
+            </div>
+            <p>
+              Open the sample JSON, generator <code>run()</code>, Lambda <code>handler()</code>, and Lambda <code>process_data()</code>.
+              Keep a paper list of how one bad order changes.
+            </p>
+          </div>
+        </article>
+
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center gap-3">
+              <span class="guide-number bg-primary text-primary-content">3</span>
+              <h3 class="card-title">15 minutes: verify the code</h3>
+            </div>
+            <div class="mockup-code mt-3">
+              <pre data-prefix="$"><code>npm test -- --runInBand</code></pre>
+              <pre data-prefix="$"><code>npm run build</code></pre>
+            </div>
+            <p>Tests synthesize a template in memory and assert that expected AWS resources exist.</p>
+          </div>
+        </article>
+
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center gap-3">
+              <span class="guide-number bg-primary text-primary-content">4</span>
+              <h3 class="card-title">15 minutes: inspect the deployed stack</h3>
+            </div>
+            <p>
+              Open CloudFormation first.
+              From <code>AwsProjStack</code>, locate every resource from the diagram and inspect the Outputs tab.
+            </p>
+          </div>
+        </article>
+
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center gap-3">
+              <span class="guide-number bg-secondary text-secondary-content">5</span>
+              <h3 class="card-title">20 minutes: trigger and observe</h3>
+            </div>
+            <div class="mockup-code mt-3">
+              <pre data-prefix="$"><code>node scripts/generate-data.js etl-raw-data-936573659782</code></pre>
+            </div>
+            <p>
+              This command changes AWS by uploading an object.
+              Watch raw S3, Lambda logs, then processed S3 in that order.
+            </p>
+          </div>
+        </article>
+
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center gap-3">
+              <span class="guide-number bg-secondary text-secondary-content">6</span>
+              <h3 class="card-title">10 minutes: query the result</h3>
+            </div>
+            <p>
+              In Athena, choose <code>etl-workgroup</code>, <code>AwsDataCatalog</code>, and <code>etl_database</code>.
+              Run the first four queries one at a time and connect each result to a Lambda cleaning rule.
+            </p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="safety" class="guide-section mt-16">
+      <p class="guide-kicker">Know what changes AWS</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">Safe inspection versus state-changing commands</h2>
+      <div class="mt-6 grid gap-6 lg:grid-cols-2">
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="card-title">Inspection and local verification</h3>
+              <span class="badge badge-success badge-soft">Start here</span>
+            </div>
+            <ul class="guide-checklist list-disc pl-5">
+              <li><code>aws sts get-caller-identity</code></li>
+              <li><code>aws configure get region</code></li>
+              <li><code>npm test</code></li>
+              <li><code>npm run build</code></li>
+              <li>Browse CloudFormation, S3, Lambda, Glue, and Athena consoles.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="card card-border bg-base-100">
+          <div class="card-body">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="card-title">Changes cloud state</h3>
+              <span class="badge badge-warning badge-soft">Pause and think</span>
+            </div>
+            <ul class="guide-checklist list-disc pl-5">
+              <li><code>generate-data.js</code> uploads an object and triggers Lambda.</li>
+              <li><code>cdk deploy</code> creates or updates infrastructure.</li>
+              <li><code>cdk destroy</code> deletes the stack.</li>
+            </ul>
+            <div role="alert" class="alert alert-error alert-soft mt-3">
+              <span>
+                The buckets use <code>RemovalPolicy.DESTROY</code> and automatic object deletion.
+                A destroy operation is intended to remove their contents.
+              </span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="gaps" class="guide-section mt-16">
+      <p class="guide-kicker">Read critically</p>
+      <h2 class="mt-2 text-3xl font-bold sm:text-4xl">Three useful learning gaps in the current code</h2>
+      <p class="mt-3 max-w-3xl text-lg opacity-75">
+        These are good investigation exercises after you understand the happy path.
+        They are not prerequisites for learning the architecture.
+      </p>
+      <div class="mt-6 space-y-4">
+        <div class="collapse collapse-arrow border border-base-content/10 bg-base-100">
+          <input type="checkbox">
+          <div class="collapse-title text-lg font-semibold">1. The produced Parquet schema and Glue schema do not fully match</div>
+          <div class="collapse-content">
+            <p>
+              The Lambda adds <code>data_quality_score</code> and <code>processed_at</code>.
+              The Glue table does not declare those columns, but the SQL file queries <code>data_quality_score</code>.
+            </p>
+            <p class="mt-2 opacity-70">
+              Compare <code>handler.py:92-97</code>, <code>aws-proj-stack.ts:96-105</code>, and <code>queries.sql:38-44</code>.
+            </p>
+          </div>
+        </div>
+        <div class="collapse collapse-arrow border border-base-content/10 bg-base-100">
+          <input type="checkbox">
+          <div class="collapse-title text-lg font-semibold">2. Hive-style folders are written, but Glue partition keys are not declared</div>
+          <div class="collapse-content">
+            <p>
+              The Lambda writes paths such as <code>orders/year=2026/month=07/file.parquet</code>.
+              The Glue table points at <code>orders/</code> but has no partition key definition.
+            </p>
+            <p class="mt-2 opacity-70">
+              Athena can still discover files under the location, but it cannot use year and month as registered partitions for pruning.
+            </p>
+          </div>
+        </div>
+        <div class="collapse collapse-arrow border border-base-content/10 bg-base-100">
+          <input type="checkbox">
+          <div class="collapse-title text-lg font-semibold">3. The folder date is processing time, not order time</div>
+          <div class="collapse-content">
+            <p>
+              The path uses <code>datetime.utcnow()</code> when Lambda runs.
+              An order dated 2024 uploaded in 2026 goes under the 2026 processing folder.
+            </p>
+            <p class="mt-2 opacity-70">
+              That may be correct for ingestion partitions, but it is important to name and document the choice.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="finish-line" class="guide-section my-16">
+      <div class="card bg-primary text-primary-content shadow-2xl">
+        <div class="card-body p-8 sm:p-12">
+          <p class="guide-kicker">Your finish line</p>
+          <h2 class="card-title text-3xl sm:text-4xl">You understand the codebase when you can answer five questions</h2>
+          <ol class="guide-checklist mt-3 list-decimal space-y-2 pl-6 text-lg">
+            <li>Why are there three S3 buckets?</li>
+            <li>What exact action starts the Lambda?</li>
+            <li>Where are the order rows stored, and where is only their schema stored?</li>
+            <li>How does the Lambda receive permission to read and write S3?</li>
+            <li>What does CDK do before CloudFormation creates the resources?</li>
+          </ol>
+          <p class="mt-4 opacity-85">
+            If you can explain those answers without AWS jargon, you are ready to make your first small change.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.15.0/dist/mermaid.esm.min.mjs";
+
+    const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const paint = document.createElement("canvas").getContext("2d");
+
+    function toRgba(color) {
+      paint.clearRect(0, 0, 1, 1);
+      paint.fillStyle = "#000";
+      paint.fillStyle = color;
+      paint.fillRect(0, 0, 1, 1);
+      return paint.getImageData(0, 0, 1, 1).data;
+    }
+
+    function compositeRgba(foreground, background) {
+      const foregroundAlpha = foreground[3] / 255;
+      const backgroundAlpha = background[3] / 255;
+      const alpha = foregroundAlpha + backgroundAlpha * (1 - foregroundAlpha);
+      if (alpha === 0) return [0, 0, 0, 0];
+      return [
+        (foreground[0] * foregroundAlpha + background[0] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+        (foreground[1] * foregroundAlpha + background[1] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+        (foreground[2] * foregroundAlpha + background[2] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+        alpha * 255,
+      ];
+    }
+
+    function pageIsDark() {
+      const root = document.documentElement;
+      const rootBackground = toRgba(getComputedStyle(root).backgroundColor);
+      const bodyBackground = document.body
+        ? toRgba(getComputedStyle(document.body).backgroundColor)
+        : [0, 0, 0, 0];
+      const [r, g, b, a] = compositeRgba(bodyBackground, rootBackground);
+      if (a > 0) {
+        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+      }
+      return darkQuery.matches;
+    }
+
+    const diagrams = [...document.querySelectorAll(".mermaid")].map((element) => ({
+      element,
+      source: element.textContent,
+    }));
+    let appliedTheme;
+
+    async function renderDiagrams() {
+      const theme = pageIsDark() ? "dark" : "default";
+      if (theme === appliedTheme) return;
+      mermaid.initialize({ startOnLoad: false, theme, securityLevel: "strict" });
+      for (const diagram of diagrams) {
+        diagram.element.removeAttribute("data-processed");
+        diagram.element.textContent = diagram.source;
+      }
+      await mermaid.run({ nodes: diagrams.map((diagram) => diagram.element) });
+      appliedTheme = theme;
+    }
+
+    if (document.readyState === "complete") {
+      await renderDiagrams();
+    } else {
+      window.addEventListener("load", renderDiagrams, { once: true });
+    }
+    darkQuery.addEventListener("change", renderDiagrams);
+  </script>
+</body>
+</html>
